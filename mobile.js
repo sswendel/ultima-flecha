@@ -18,7 +18,21 @@
   document.documentElement.style.setProperty('--arena-ratio',String(W/H));
   PILARES.splice(0,PILARES.length,[20,20],[W-20,20],[20,H-20],[W-20,H-20]);
   const reposition=p=>{if(p){p.x=L+(p.x-old.l)*(R-L)/(old.r-old.l);p.y=T+(p.y-old.t)*(B-T)/(old.b-old.t);}};
-  reposition(player);reposition(arrow);reposition(boss);projs.forEach(reposition);
+  reposition(player);reposition(arrow);reposition(boss);
+  projs.forEach(reposition);monstros.forEach(reposition);
+  const pilares=pilaresArena();
+  // A mudança de proporções pode deixar um ator sobre a base de um pilar.
+  function liberarPilar(ator, raio){
+    for(const p of pilares){
+      const dx=ator.x-p.x, dy=ator.y-p.y, distancia=Math.hypot(dx,dy);
+      const limite=RAIO_PILAR+raio+1;
+      if(distancia>=limite)continue;
+      ator.x=p.x+(distancia ? dx/distancia : 0)*limite;
+      ator.y=p.y+(distancia ? dy/distancia : 1)*limite;
+    }
+  }
+  liberarPilar(player,10);liberarPilar(boss,boss.r);
+  monstros.forEach(m=>liberarPilar(m,RAIO_MONSTRO));
   if(player){player.x=clamp(player.x,L+10,R-10);player.y=clamp(player.y,T+10,B-10);player.tr=[];}
   if(boss){boss.x=clamp(boss.x,L+boss.r,R-boss.r);boss.y=clamp(boss.y,T+boss.r,B-boss.r);}
   parts=[];ondas=[];prepararPiso();prepararVinheta();

@@ -39,6 +39,10 @@ A quantidade de projéteis de cada anel aumenta em uma PA:
 | 4 | 12 | 12 |
 | 5 | 14 | 14 |
 
+### Ondas de mini monstros
+
+A cada acerto no núcleo, o Colosso cospe uma onda de perseguidores. O número por onda segue a PA 1, 2, 3, 4, com razão 1. O quinto acerto encerra a luta. A flecha pode eliminar os perseguidores na ida ou na volta. Os pilares de pedra bloqueiam a movimentação e os disparos do Colosso, servindo como cobertura.
+
 ### Progressão geométrica (PG)
 
 Outros parâmetros crescem ou diminuem em PG a cada fase:

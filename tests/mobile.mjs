@@ -69,3 +69,26 @@ const noLock=game(true,false,{support:true,lockReject:true});await noLock.elemen
 const denied=game(true,false,{support:true,reject:true});await denied.element('entrada-tela-cheia').fire('click');assert.match(denied.element('fullscreen-message').textContent,/Não foi possível/);assert.equal(denied.read('Boolean(document.fullscreenElement)'),false);
 const iphone=game(true,false,{iphone:true});await iphone.element('entrada-tela-cheia').fire('click');assert.match(iphone.element('fullscreen-message').textContent,/Adicionar à Tela de Início/);
 console.log('OK: tela cheia, horizontal, saída e desbloqueio; recusa e iPhone exibem orientação sem interromper a partida.');
+
+// Cada acerto gera a próxima onda da PA, e a vitória limpa os perseguidores.
+const arena=game(false);
+arena.read('novaPartida()');
+for(let n=1;n<=4;n++){
+ arena.read('monstros=[];acertar()');
+ assert.equal(arena.read('monstros.length'),n);
+ assert.equal(arena.read('monstros.every(m=>m.salto>0)'),true);
+}
+arena.read('acertar()');
+assert.equal(arena.read('estado'),'limpa');
+assert.equal(arena.read('monstros.length'),0);
+
+arena.read('novaPartida();const pilarTeste=pilaresArena()[0];player.x=pilarTeste.x-43;player.y=pilarTeste.y;moverNaArena(player,90,0,10,pilaresArena())');
+assert.equal(arena.read('player.x'),arena.read('pilarTeste.x-43'));
+arena.read('projs=[{x:pilarTeste.x-48,y:pilarTeste.y,vx:450,vy:0}];update(.033)');
+assert.equal(arena.read('projs.length'),0);
+assert.equal(arena.read('estado'),'play');
+arena.read('player.y-=90;monstros=[{x:player.x-65,y:player.y,vx:0,vy:0,vida:24,salto:0,lado:0}];atualizarMonstros(.033,pilaresArena())');
+assert.ok(arena.read('monstros[0].x>player.x-65'));
+arena.read("arrow={x:monstros[0].x-20,y:monstros[0].y,ux:1,uy:0,speed:900,estado:'voo'};updFlecha(.033)");
+assert.equal(arena.read('monstros.length'),0);
+console.log('OK: ondas 1–4 após os acertos, perseguição, flecha e bloqueio por pilares.');

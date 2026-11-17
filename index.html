@@ -95,7 +95,7 @@ body.em-menu #c{visibility:hidden}
 <dt>R / P</dt><dd>Recomeçar / pausar</dd>
 <dt>M / F</dt><dd>Som / tela cheia</dd>
 </dl>
-<p class="entrada-dica">Só o <strong>núcleo ciano aberto</strong> recebe dano. O brilho avisa quando ele vai abrir.</p>
+<p class="entrada-dica">Só o <strong>núcleo ciano aberto</strong> recebe dano. O brilho avisa quando ele vai abrir. A cada acerto, o Colosso cospe mais mini monstros. Use os pilares como abrigo dos disparos e a flecha para eliminar os perseguidores.</p>
 <p class="entrada-dica">Celular: joystick à esquerda. Use o controle à esquerda para mover e ATIRAR para mirar no núcleo. Ou arraste na arena e solte para atirar. Segure PUXAR para recuperar a flecha.</p></aside>
  <div class="entrada-acoes"><div class="entrada-botoes"><button class="entrada-iniciar" id="entrada-iniciar" type="button">Despertar o Colosso</button>
   <button class="entrada-ajuda-botao" id="entrada-ajuda" type="button">Como jogar</button></div>
@@ -112,7 +112,7 @@ body.em-menu #c{visibility:hidden}
 <dt>R / P</dt><dd>Recomeçar / pausar</dd>
 <dt>M / F</dt><dd>Som / tela cheia</dd>
 </dl>
-<p class="entrada-dica">Só o <strong>núcleo ciano aberto</strong> recebe dano. O brilho avisa quando ele vai abrir.</p>
+<p class="entrada-dica">Só o <strong>núcleo ciano aberto</strong> recebe dano. O brilho avisa quando ele vai abrir. A cada acerto, o Colosso cospe mais mini monstros. Use os pilares como abrigo dos disparos e a flecha para eliminar os perseguidores.</p>
 <p class="entrada-dica">Celular: joystick à esquerda. Use o controle à esquerda para mover e ATIRAR para mirar no núcleo. Ou arraste na arena e solte para atirar. Segure PUXAR para recuperar a flecha.</p>
 <p class="entrada-dica">T: modo treino, para recomeçar na fase em que caiu.<br>K: reduzir tremor, flash e a pulsação da entrada.</p>
 <button id="entrada-fechar-ajuda" type="button">Voltar à entrada</button></dialog>
@@ -194,7 +194,8 @@ const FRASES = [                                                 // enredo: uma 
 ];
 
 let estado = 'menu', fase = 1, cfg = configFase(1), mortes = 0, mortesFase = [0, 0, 0, 0, 0];
-let player, arrow, boss, projs = [], parts = [], fila = [], ondas = [];
+let player, arrow, boss, projs = [], parts = [], fila = [], ondas = [], monstros = [];
+const RAIO_PILAR = 32, RAIO_MONSTRO = 12;
 let pausado = false, parada = 0, zoom = 0, zc = {x: 0, y: 0}, fade = 0, bannerT = 0, shake = 0, flash = 0, limpaT = 0, mortoT = 0, tempo = 0, somLigado = true, ac = null;
 let modoTreino = false, reduzir = false, toque = false, runT = 0, melhor = null, novoRec = false, musT = 0, musN = 0;
 const keys = {}, mouse = {x: W/2, y: H/2, right: false};
@@ -241,7 +242,8 @@ function iniciarFase(n){
   player = {x: W/2, y: B-60, dashT: 0, dashCd: 0, dx: 0, dy: -1, tr: []};
   arrow = {x: 0, y: 0, ux: 0, uy: -1, speed: 0, estado: 'mao', ang: -Math.PI/2};
   boss = {x: W/2, y: T+130, r: 56, ang: -Math.PI/2, ciclo: 0, estado: 'fechado', dirRot: 1, carga: 0, dashT: 0, dvx: 0, dvy: 1};
-  projs = []; parts = []; fila = []; ondas = []; estado = 'play'; bannerT = 2.2; pausado = false; fade = 1;
+  projs = []; parts = []; fila = []; ondas = []; monstros = []; estado = 'play'; bannerT = 2.2; pausado = false; fade = 1;
+  parada = 0; zoom = 0; shake = 0; flash = 0;
 }
 function reiniciarTentativa(){ runT = 0; iniciarFase(modoTreino ? fase : 1); }
 function novaPartida(){ mortes = 0; mortesFase = [0, 0, 0, 0, 0]; runT = 0; iniciarFase(1); }
@@ -270,8 +272,9 @@ function acertar(){
   flash = 1; shake = 16; parada = .09; zoom = 1; zc = c; faiscas(c.x, c.y, '#7ff', 45, 320); fila = [];
   ondas.push({x: c.x, y: c.y, t: 0, max: .9, R: 520, col: '95,242,255'});
   beep(880, .15, 'triangle', .1, 400); setTimeout(() => beep(1320, .3, 'triangle', .1, -300), 120);
-  if(fase >= FASES){ estado = 'limpa'; limpaT = 0; boss.estado = 'quebrado'; projs = []; return; }
+  if(fase >= FASES){ estado = 'limpa'; limpaT = 0; boss.estado = 'quebrado'; projs = []; monstros = []; return; }
   // sem parar: segue na mesma arena, só troca para o próximo termo das sequências
+  cuspirMonstros(c, MAT.termoPA(1, 1, fase));
   fase++; cfg = configFase(fase); bannerT = 2.2;
   Object.assign(boss, {ciclo: 0, estado: 'fechado', carga: 0, dashT: 0});
 }
@@ -281,8 +284,64 @@ function morrer(){
   faiscas(player.x, player.y, '#fff', 30, 260); beep(220, .5, 'sawtooth', .1, -170);
 }
 
+/* ---------------------------- Pilares e mini monstros ---------------------------- */
+function pilaresArena(){
+  const y = (T+B)/2;
+  return [.24,.76].map(x => ({x:L+(R-L)*x,y}));
+}
+
+function atingeCirculo(a, x, y, centro, raio){
+  const dx=x-a.x, dy=y-a.y, tamanho=dx*dx+dy*dy;
+  const t=tamanho ? clamp(((centro.x-a.x)*dx+(centro.y-a.y)*dy)/tamanho,0,1) : 0;
+  return Math.hypot(a.x+t*dx-centro.x,a.y+t*dy-centro.y)<raio;
+}
+
+function moverNaArena(ator, dx, dy, raio, pilares){
+  // Separar os eixos permite deslizar pela borda em vez de travar na diagonal.
+  const x=clamp(ator.x+dx,L+raio,R-raio), y=clamp(ator.y+dy,T+raio,B-raio);
+  if(!pilares.some(p=>atingeCirculo(ator,x,ator.y,p,RAIO_PILAR+raio))) ator.x=x;
+  if(!pilares.some(p=>atingeCirculo(ator,ator.x,y,p,RAIO_PILAR+raio))) ator.y=y;
+}
+
+function cuspirMonstros(nucleo, quantidade){
+  const frente=Math.atan2(nucleo.y-boss.y,nucleo.x-boss.x);
+  for(let i=0;i<quantidade;i++){
+    const ang=frente+(i-(quantidade-1)/2)*.62;
+    // Saem do núcleo em leque e só causam dano após pousar.
+    monstros.push({x:nucleo.x,y:nucleo.y,vx:Math.cos(ang)*145,vy:Math.sin(ang)*145,
+      salto:.40, vida:24, lado:0});
+  }
+  faiscas(nucleo.x,nucleo.y,'#79cfd1',10,130);
+  beep(220,.25,'triangle',.08,-100);
+}
+
+function perseguir(ator, alvo, velocidade, raio, dt, pilares){
+  let dx=alvo.x-ator.x, dy=alvo.y-ator.y;
+  const obstaculo=pilares.find(p=>atingeCirculo(ator,alvo.x,alvo.y,p,RAIO_PILAR+raio+4));
+  if(obstaculo){
+    const px=ator.x-obstaculo.x, py=ator.y-obstaculo.y;
+    ator.lado ||= px*dy-py*dx>=0 ? 1 : -1;
+    // Contorna o pilar sempre pelo mesmo lado até recuperar a linha direta.
+    dx=-py*ator.lado+px*.26;
+    dy=px*ator.lado+py*.26;
+  }else ator.lado=0;
+  const d=Math.hypot(dx,dy)||1;
+  moverNaArena(ator,dx/d*velocidade*dt,dy/d*velocidade*dt,raio,pilares);
+}
+
+function atualizarMonstros(dt, pilares){
+  monstros=monstros.filter(m=>{
+    if((m.vida-=dt)<=0){faiscas(m.x,m.y,'#568e98',5,65);return false;}
+    if(m.salto>0){
+      m.salto=Math.max(0,m.salto-dt);
+      moverNaArena(m,m.vx*dt,m.vy*dt,RAIO_MONSTRO,pilares);
+    }else perseguir(m,player,88,RAIO_MONSTRO,dt,pilares);
+    return true;
+  });
+}
+
 /* ---------------------------- Update ---------------------------- */
-function updJogador(dt){
+function updJogador(dt, pilares = pilaresArena()){
   const p = player, jm = Math.hypot(joy.x, joy.y) > .2;             // joystick virtual (celular)
   let ix = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0) + (jm ? joy.x : 0);
   let iy = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0) + (jm ? joy.y : 0);
@@ -297,7 +356,7 @@ function updJogador(dt){
     p.dashT -= dt; ix = p.dx; iy = p.dy; sp = 520;
     parts.push({x: p.x-4, y: p.y-4, vx: 0, vy: 0, life: .25, max: .25, col: '#bfe7ff', s: 8});   // rastro
   }
-  p.x = clamp(p.x + ix*sp*dt, L+10, R-10); p.y = clamp(p.y + iy*sp*dt, T+10, B-10);
+  moverNaArena(p,ix*sp*dt,iy*sp*dt,10,pilares);
   p.tr.push({x: p.x, y: p.y}); if(p.tr.length > 12) p.tr.shift();   // rastro da capa
 }
 
@@ -321,7 +380,13 @@ function updFlecha(dt){
     const d = dist(a, player) || 1;
     a.ux = (player.x - a.x)/d; a.uy = (player.y - a.y)/d; a.speed = Math.min(a.speed + 1500*dt, 850);
   }
-  a.x += a.ux*a.speed*dt; a.y += a.uy*a.speed*dt;
+  const x=a.x+a.ux*a.speed*dt, y=a.y+a.uy*a.speed*dt;
+  monstros=monstros.filter(m=>{
+    if(!atingeCirculo(a,x,y,m,RAIO_MONSTRO+3)) return true;
+    faiscas(m.x,m.y,'#8ee5ed',8,100);
+    return false;
+  });
+  a.x=x; a.y=y;
   parts.push({x: a.x, y: a.y, vx: 0, vy: 0, life: .22, max: .22, col: '#ffe6a0', s: 3});   // rastro dourado
   if(a.estado === 'volta' && dist(a, player) < 14){ pegar(); return; }
   if(a.estado === 'voo'){
@@ -344,7 +409,7 @@ function updFlecha(dt){
   }
 }
 
-function updBoss(dt){
+function updBoss(dt, pilares){
   const b = boss, prev = b.ciclo;
   b.ciclo += dt; b.ang += b.dirRot*cfg.velRot*dt;
   const cruza = t => prev < t && b.ciclo >= t;   // o ciclo passou do instante t neste frame?
@@ -358,8 +423,9 @@ function updBoss(dt){
       b.carga -= dt; b.dvx = dx/d; b.dvy = dy/d;   // a mira acompanha o jogador durante a carga
       if(b.carga <= 0){ b.dashT = .35; beep(70, .3, 'sawtooth', .1, -30); shake = Math.max(shake, 6); }
     } else if(b.dashT > 0){
-      b.dashT -= dt; b.x += b.dvx*cfg.velDash*dt; b.y += b.dvy*cfg.velDash*dt;
-    } else { b.x += dx/d*cfg.velBoss*dt; b.y += dy/d*cfg.velBoss*dt; }
+      b.dashT -= dt;
+      moverNaArena(b,b.dvx*cfg.velDash*dt,b.dvy*cfg.velDash*dt,b.r,pilares);
+    } else perseguir(b,player,cfg.velBoss,b.r,dt,pilares);
     b.x = clamp(b.x, L+b.r, R-b.r); b.y = clamp(b.y, T+b.r, B-b.r);
     RING_TIMES.forEach((t, i) => {
       if(cruza(t - AVISO)) beep(260, .15, 'triangle', .05, 120);   // aviso sonoro do disparo
@@ -379,11 +445,21 @@ function update(dt){
   ondas = ondas.filter(o => (o.t += dt) < o.max);
   if(estado === 'play'){
     musica(dt);
-    updJogador(dt); updFlecha(dt);
+    const pilares=pilaresArena();
+    updJogador(dt,pilares); updFlecha(dt);
     if(estado !== 'play') return;
-    updBoss(dt); updFila(dt);
-    projs = projs.filter(p => { p.x += p.vx*dt; p.y += p.vy*dt; return p.x > L-20 && p.x < R+20 && p.y > T-20 && p.y < B+20; });
-    if(projs.some(p => dist(p, player) < 12) || dist(boss, player) < boss.r + 6) morrer();
+    updBoss(dt,pilares); updFila(dt); atualizarMonstros(dt,pilares);
+    projs=projs.filter(p=>{
+      const x=p.x+p.vx*dt, y=p.y+p.vy*dt;
+      if(pilares.some(pilar=>atingeCirculo(p,x,y,pilar,RAIO_PILAR+6))){
+        faiscas(p.x,p.y,'#ffb066',4,90);
+        return false;
+      }
+      p.x=x; p.y=y;
+      return x>L-20 && x<R+20 && y>T-20 && y<B+20;
+    });
+    if(projs.some(p=>dist(p,player)<12) || dist(boss,player)<boss.r+6 ||
+       monstros.some(m=>m.salto===0 && dist(m,player)<RAIO_MONSTRO+8)) morrer();
   } else if(estado === 'limpa'){
     limpaT += dt; boss.ang += dt*3; shake = Math.max(shake, 5);
     if(Math.random() < .6) faiscas(boss.x + (Math.random()-.5)*90, boss.y + (Math.random()-.5)*90, '#7ff', 6, 260);   // o Colosso se desfaz
@@ -578,6 +654,35 @@ function desenharJogador(){
   circ(p.x, p.y, 2.2, '#ffffff');                                                 // hitbox visível (o ponto que conta)
 }
 
+function desenharPilaresArena(){
+  for(const p of pilaresArena()){
+    const {x,y}=p;
+    ctx.lineWidth=2;
+    circ(x,y,RAIO_PILAR+5,'#101322','#40475d');
+    circ(x,y,RAIO_PILAR,'#252a3c','#10121c');
+    circ(x,y,RAIO_PILAR-5,'#343a50','#555e73');
+    circ(x,y,RAIO_PILAR-13,'#262c3f','#141827');
+    ctx.strokeStyle='#161a29';
+    ctx.beginPath();ctx.moveTo(x-18,y-17);ctx.lineTo(x-3,y-6);
+    ctx.lineTo(x-7,y+4);ctx.lineTo(x+16,y+19);ctx.stroke();
+    circ(x+6,y-7,2,'#7baab3');
+  }
+}
+
+function desenharMonstros(){
+  for(const m of monstros){
+    const y=m.y-12*Math.sin(Math.PI*m.salto/.4);
+    const ang=Math.atan2(player.y-m.y,player.x-m.x);
+    ctx.save();ctx.translate(m.x,y);ctx.rotate(ang);
+    ctx.fillStyle='#343b50';ctx.strokeStyle='#131725';ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(13,0);ctx.lineTo(5,10);ctx.lineTo(-8,12);
+    ctx.lineTo(-13,0);ctx.lineTo(-8,-12);ctx.lineTo(5,-10);ctx.closePath();
+    ctx.fill();ctx.stroke();
+    circ(5,-3,2.3,'#8ee5ed');circ(5,3,2.3,'#8ee5ed');
+    ctx.restore();
+  }
+}
+
 function desenharJogo(){
   desenharPiso();
   const c = coreXY(), est = boss.estado;                                          // luz que o núcleo joga no chão
@@ -598,7 +703,9 @@ function desenharJogo(){
     luz(boss.x, boss.y, boss.r + 60, '255,150,60', .25*p);
     ctx.lineWidth = 4; circ(boss.x, boss.y, boss.r + 34*(1-p), 0, 'rgba(255,150,60,' + (.25 + .6*p) + ')');
   }
+  desenharPilaresArena();
   desenharBoss();
+  desenharMonstros();
   projs.forEach(p => {                                                            // projéteis com cauda e brilho
     for(let k = 3; k >= 1; k--) circ(p.x - p.vx*.014*k, p.y - p.vy*.014*k, 6 - k*1.2, 'rgba(255,140,60,' + .22/k + ')');
     luz(p.x, p.y, 20, '255,120,40', .55); circ(p.x, p.y, 6, '#ffb066'); circ(p.x, p.y, 3, '#fff4d6');
@@ -810,7 +917,7 @@ let ultimo = performance.now();
   desenhar(); requestAnimationFrame(loop);
 })(ultimo);
 </script>
-<script src="mobile.js?v=5"></script>
+<script src="mobile.js?v=6"></script>
 <script src="ranking-config.js?v=4"></script>
 <script src="ranking.js?v=7"></script>
 </body>
