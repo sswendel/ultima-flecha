@@ -8,7 +8,7 @@ function game(mobile=true,ranking=false,fullscreen={}){
  const all=new Map(),win={};let raf;
  const gradient={addColorStop(){}};
  const ctx=new Proxy({},{get:(o,k)=>o[k]||(()=>gradient),set:(o,k,v)=>(o[k]=v,true)});
- function element(id){if(all.has(id))return all.get(id);const handlers={};const el={id,handlers,style:{},hidden:false,tagName:'DIV',classList:{toggle(){},add(){},remove(){}},getContext:()=>ctx,getBoundingClientRect:()=>({left:0,top:0,width:id==='mobile-joy'?120:960,height:id==='mobile-joy'?120:600}),addEventListener:(n,f)=>(handlers[n]??=[]).push(f),setAttribute(){},focus(){},append(){},replaceChildren(){},querySelector:s=>element(s==='form'?'rank-form':s==='input'?'rank-name':s==='button'?'rank-save':s.replace(/^#/,'')),blur(){},setPointerCapture(){},showModal(){this.open=true;},close(){this.open=false;},fire(n,extra={}){return Promise.all((handlers[n]||[]).map(f=>f({pointerId:1,pointerType:'touch',clientX:60,clientY:60,preventDefault(){},stopPropagation(){},...extra})));}};all.set(id,el);return el;}
+ function element(id){if(all.has(id))return all.get(id);const handlers={},classes=new Set();const el={id,handlers,style:{},hidden:false,tagName:'DIV',classList:{contains:name=>classes.has(name),toggle(name,force){if(force??!classes.has(name))classes.add(name);else classes.delete(name);},add:name=>classes.add(name),remove:name=>classes.delete(name)},getContext:()=>ctx,getBoundingClientRect:()=>({left:0,top:0,width:id==='mobile-joy'?120:960,height:id==='mobile-joy'?120:600}),addEventListener:(n,f)=>(handlers[n]??=[]).push(f),setAttribute(){},focus(){},append(){},replaceChildren(){},querySelector:s=>element(s==='form'?'rank-form':s==='input'?'rank-name':s==='button'?'rank-save':s.replace(/^#/,'')),blur(){},setPointerCapture(){},showModal(){this.open=true;},close(){this.open=false;},fire(n,extra={}){return Promise.all((handlers[n]||[]).map(f=>f({pointerId:1,pointerType:'touch',clientX:60,clientY:60,preventDefault(){},stopPropagation(){},...extra})));}};all.set(id,el);return el;}
  const document={hidden:false,documentElement:{style:{setProperty(){}}},body:element('body'),getElementById:element,querySelector:element,createElement:()=>element('canvas'+all.size),addEventListener:(n,f)=>(win[n]??=[]).push(f)};
  const sandbox={console:{log(){}},document,window:{RANKING_API:ranking?'https://ranking.test':''},AbortSignal,fetch:async(url,options)=>{const path=new URL(url).pathname;requests.push({path,body:options.body?JSON.parse(options.body):null});return {ok:true,json:async()=>path==='/start'?{ticket:'session-'+requests.filter(r=>r.path==='/start').length}:path==='/finish'?{qualified:true,rank:1,entries:[]}:{entries:[]}};},navigator:{maxTouchPoints:mobile?5:0},innerWidth:mobile?390:1366,innerHeight:mobile?844:768,matchMedia:q=>({matches:q==='(pointer: coarse)'?mobile:false}),localStorage:{getItem:()=>null,setItem(){}},performance:{now:()=>0},requestAnimationFrame:f=>raf=f,setTimeout(){},clearTimeout(){},addEventListener:(n,f)=>(win[n]??=[]).push(f)};
  if(fullscreen.support){
@@ -38,6 +38,17 @@ g.read('pausado=false;keys.shift=true;joy.x=joy.y=0;updJogador(.01)');assert.ok(
 g.read('innerWidth=844;innerHeight=390');g.fire('resize');assert.equal(g.read('W'),960);assert.equal(g.read('H'),600);assert.equal(g.read('pausado'),true);assert.ok(g.read('player.x>=L+10 && player.x<=R-10'));assert.ok(g.read('player.y>=T+10 && player.y<=B-10'));
 const desktop=game(false);assert.equal(desktop.read('toque'),false);
 console.log('OK: inicialização PC/celular, multitoque, cancelamento, mira, pausa, dash parado e cronômetro real.');
+
+const recall=game();
+recall.read('novaPartida();desenhar()');
+assert.equal(recall.element('mobile-recall').classList.contains('arrow-out'),false);
+for(const estadoFlecha of ['voo','chao','volta']){
+ recall.read(`arrow.estado='${estadoFlecha}';desenhar()`);
+ assert.equal(recall.element('mobile-recall').classList.contains('arrow-out'),true);
+}
+recall.read("arrow.estado='mao';desenhar()");
+assert.equal(recall.element('mobile-recall').classList.contains('arrow-out'),false);
+console.log('OK: Puxar fica em destaque enquanto a flecha estiver fora da mão.');
 
 // Uma morte encerra a tentativa; esperar, recomeçar e pausar não herdam seu tempo.
 const retry=game();retry.read('novaPartida()');retry.frame(1000);assert.equal(retry.read('runT'),1);
@@ -84,9 +95,14 @@ assert.equal(arena.read('monstros.length'),0);
 
 arena.read('novaPartida();const pilarTeste=pilaresArena()[0];player.x=pilarTeste.x-43;player.y=pilarTeste.y;moverNaArena(player,90,0,10,pilaresArena())');
 assert.equal(arena.read('player.x'),arena.read('pilarTeste.x-43'));
-arena.read('projs=[{x:pilarTeste.x-48,y:pilarTeste.y,vx:450,vy:0}];update(.033)');
+arena.read('const sonsPilar=[];beep=(...args)=>sonsPilar.push(args); const disparoTeste={x:pilarTeste.x-48,y:pilarTeste.y,vx:450,vy:0};projs=[{...disparoTeste},{...disparoTeste}];update(.033)');
 assert.equal(arena.read('projs.length'),0);
 assert.equal(arena.read('estado'),'play');
+assert.equal(arena.read('ondas.length'),2);
+assert.equal(arena.read('sonsPilar.length'),2);
+assert.ok(arena.read('parts.length>0 && parts.every(p=>p.x===pilarTeste.x-RAIO_PILAR && p.y===pilarTeste.y)'));
+arena.read('update(.08);projs=[{...disparoTeste}];update(.033)');
+assert.equal(arena.read('sonsPilar.length'),4);
 arena.read('player.y-=90;monstros=[{x:player.x-65,y:player.y,vx:0,vy:0,vida:24,salto:0,lado:0}];atualizarMonstros(.033,pilaresArena())');
 assert.ok(arena.read('monstros[0].x>player.x-65'));
 arena.read("arrow={x:monstros[0].x-20,y:monstros[0].y,ux:1,uy:0,speed:900,estado:'voo'};updFlecha(.033)");

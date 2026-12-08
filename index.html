@@ -68,7 +68,7 @@ body.em-menu #c{visibility:hidden}
 @media(max-width:700px) and (min-height:601px){.entrada-cena{top:9vh;width:max(100vw,100vh);height:max(62.5vw,62.5vh);transform:translateX(-50%);mask-image:linear-gradient(#000 0%,#000 82%,transparent 100%)}}
 
 </style>
-<link rel="stylesheet" href="mobile.css?v=4">
+<link rel="stylesheet" href="mobile.css?v=5">
 </head>
 <body class="em-menu">
 
@@ -198,6 +198,7 @@ let player, arrow, boss, projs = [], parts = [], fila = [], ondas = [], monstros
 const RAIO_PILAR = 32, RAIO_MONSTRO = 12;
 let pausado = false, parada = 0, zoom = 0, zc = {x: 0, y: 0}, fade = 0, bannerT = 0, shake = 0, flash = 0, limpaT = 0, mortoT = 0, tempo = 0, somLigado = true, ac = null;
 let modoTreino = false, reduzir = false, toque = false, runT = 0, melhor = null, novoRec = false, musT = 0, musN = 0;
+let ultimoSomPilar = -Infinity;
 const keys = {}, mouse = {x: W/2, y: H/2, right: false};
 try{ melhor = parseFloat(localStorage.getItem('ultimaFlechaRecordeV2')) || null; }catch(_){}
 
@@ -230,10 +231,10 @@ function musica(dt){
   musN++;
 }
 
-function faiscas(x, y, col, n = 10, vel = 180){
+function faiscas(x, y, col, n = 10, vel = 180, duracao = 1){
   for(let i = 0; i < n; i++){
     const a = Math.random()*Math.PI*2, v = Math.random()*vel;
-    parts.push({x, y, vx: Math.cos(a)*v, vy: Math.sin(a)*v, life: .5 + Math.random()*.5, max: 1, col, s: 2 + Math.random()*3});
+    parts.push({x, y, vx: Math.cos(a)*v, vy: Math.sin(a)*v, life: duracao*(.5 + Math.random()*.5), max: duracao, col, s: 2 + Math.random()*3});
   }
 }
 
@@ -243,6 +244,7 @@ function iniciarFase(n){
   arrow = {x: 0, y: 0, ux: 0, uy: -1, speed: 0, estado: 'mao', ang: -Math.PI/2};
   boss = {x: W/2, y: T+130, r: 56, ang: -Math.PI/2, ciclo: 0, estado: 'fechado', dirRot: 1, carga: 0, dashT: 0, dvx: 0, dvy: 1};
   projs = []; parts = []; fila = []; ondas = []; monstros = []; estado = 'play'; bannerT = 2.2; pausado = false; fade = 1;
+  ultimoSomPilar = -Infinity;
   parada = 0; zoom = 0; shake = 0; flash = 0;
 }
 function reiniciarTentativa(){ runT = 0; iniciarFase(modoTreino ? fase : 1); }
@@ -294,6 +296,25 @@ function atingeCirculo(a, x, y, centro, raio){
   const dx=x-a.x, dy=y-a.y, tamanho=dx*dx+dy*dy;
   const t=tamanho ? clamp(((centro.x-a.x)*dx+(centro.y-a.y)*dy)/tamanho,0,1) : 0;
   return Math.hypot(a.x+t*dx-centro.x,a.y+t*dy-centro.y)<raio;
+}
+
+function impactoPilar(disparo, pilar){
+  const dx = disparo.x - pilar.x, dy = disparo.y - pilar.y;
+  const vel = Math.hypot(disparo.vx, disparo.vy) || 1;
+  const ux = disparo.vx/vel, uy = disparo.vy/vel;
+  const projecao = dx*ux + dy*uy, lateral = dx*uy - dy*ux;
+  // Encontra a entrada no círculo de colisão e marca a borda visível da pedra.
+  const avanco = Math.max(0, -projecao - Math.sqrt(Math.max(0, (RAIO_PILAR+6)**2 - lateral*lateral)));
+  const angulo = Math.atan2(dy + uy*avanco, dx + ux*avanco);
+  const x = pilar.x + Math.cos(angulo)*RAIO_PILAR, y = pilar.y + Math.sin(angulo)*RAIO_PILAR;
+  faiscas(x, y, '#ffd58b', reduzir ? 5 : 9, 185, .24);
+  faiscas(x, y, '#ae8b68', 5, 95, .32);
+  if(!reduzir) ondas.push({x, y, t: 0, max: .22, R: 23, col: '255,191,108'});
+  if(tempo - ultimoSomPilar >= .075){
+    beep(240, .065, 'triangle', .09, -150);
+    beep(620, .026, 'square', .025, -420);
+    ultimoSomPilar = tempo;
+  }
 }
 
 function moverNaArena(ator, dx, dy, raio, pilares){
@@ -451,8 +472,9 @@ function update(dt){
     updBoss(dt,pilares); updFila(dt); atualizarMonstros(dt,pilares);
     projs=projs.filter(p=>{
       const x=p.x+p.vx*dt, y=p.y+p.vy*dt;
-      if(pilares.some(pilar=>atingeCirculo(p,x,y,pilar,RAIO_PILAR+6))){
-        faiscas(p.x,p.y,'#ffb066',4,90);
+      const pilar=pilares.find(pilar=>atingeCirculo(p,x,y,pilar,RAIO_PILAR+6));
+      if(pilar){
+        impactoPilar(p,pilar);
         return false;
       }
       p.x=x; p.y=y;
@@ -674,11 +696,14 @@ function desenharMonstros(){
     const y=m.y-12*Math.sin(Math.PI*m.salto/.4);
     const ang=Math.atan2(player.y-m.y,player.x-m.x);
     ctx.save();ctx.translate(m.x,y);ctx.rotate(ang);
-    ctx.fillStyle='#343b50';ctx.strokeStyle='#131725';ctx.lineWidth=2;
+    ctx.fillStyle=toque?'#42536a':'#343b50';
+    ctx.strokeStyle=toque?'#98d5de':'#131725';
+    ctx.lineWidth=toque?3:2;
     ctx.beginPath();ctx.moveTo(13,0);ctx.lineTo(5,10);ctx.lineTo(-8,12);
     ctx.lineTo(-13,0);ctx.lineTo(-8,-12);ctx.lineTo(5,-10);ctx.closePath();
     ctx.fill();ctx.stroke();
-    circ(5,-3,2.3,'#8ee5ed');circ(5,3,2.3,'#8ee5ed');
+    const olho=toque?'#d5fbff':'#8ee5ed', raioOlho=toque?2.8:2.3;
+    circ(5,-3,raioOlho,olho);circ(5,3,raioOlho,olho);
     ctx.restore();
   }
 }
@@ -917,7 +942,7 @@ let ultimo = performance.now();
   desenhar(); requestAnimationFrame(loop);
 })(ultimo);
 </script>
-<script src="mobile.js?v=6"></script>
+<script src="mobile.js?v=7"></script>
 <script src="ranking-config.js?v=4"></script>
 <script src="ranking.js?v=7"></script>
 </body>
