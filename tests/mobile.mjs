@@ -81,6 +81,35 @@ const denied=game(true,false,{support:true,reject:true});await denied.element('e
 const iphone=game(true,false,{iphone:true});await iphone.element('entrada-tela-cheia').fire('click');assert.match(iphone.element('fullscreen-message').textContent,/Adicionar à Tela de Início/);
 console.log('OK: tela cheia, horizontal, saída e desbloqueio; recusa e iPhone exibem orientação sem interromper a partida.');
 
+// A flecha que quebra cada olho atravessa a área de saída dos mini monstros.
+const eclosao=game();
+eclosao.read('novaPartida()');
+for(const quantidade of [1,2]){
+ const voltando=quantidade===2;
+ eclosao.read(`{
+  boss.ang=0;boss.estado='aberto';boss.ciclo=TF+.15;
+  player.x=boss.x+195;player.y=boss.y;
+  const antes=monstros.length, olho=coreXY();
+  mouse.right=${voltando};
+  arrow={x:olho.x+${voltando?-22:26},y:olho.y,ux:${voltando?1:-1},uy:0,speed:${voltando?700:900},estado:'${voltando?'volta':'voo'}',ang:0};
+  update(.02);
+  globalThis.ondaNova=monstros.slice(antes);
+ }`);
+ assert.equal(eclosao.read('fase'),quantidade+1);
+ assert.equal(eclosao.read('ondaNova.length'),quantidade);
+ eclosao.read('for(let i=0;i<40;i++)update(.016);');
+ assert.ok(eclosao.read('ondaNova.every(m=>monstros.includes(m))'), `A flecha que abriu o olho eliminou a onda de ${quantidade}`);
+ assert.ok(eclosao.read('ondaNova.every(m=>m.salto===0 && dist(m,boss)>boss.r)'), `A onda de ${quantidade} deve pousar fora do Colosso`);
+}
+eclosao.read(`{
+ const alvo=ondaNova[0];
+ mouse.right=false;arrow.estado='mao';
+ player.x=alvo.x+30;player.y=alvo.y;mouse.x=alvo.x;mouse.y=alvo.y;
+ atirar();updFlecha(.033);
+}`);
+assert.equal(eclosao.read('monstros.includes(ondaNova[0])'),false);
+console.log('OK: as duas ondas sobrevivem à flecha que abriu o olho e podem ser derrotadas depois que pousam.');
+
 // Cada acerto gera a próxima onda da PA, e a vitória limpa os perseguidores.
 const arena=game(false);
 arena.read('novaPartida()');

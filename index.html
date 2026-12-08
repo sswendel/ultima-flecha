@@ -326,11 +326,15 @@ function moverNaArena(ator, dx, dy, raio, pilares){
 
 function cuspirMonstros(nucleo, quantidade){
   const frente=Math.atan2(nucleo.y-boss.y,nucleo.x-boss.x);
+  // A flecha que acertou o olho ainda atravessa a área de saída.
+  const protegidos=arrow.monstrosDesteAcerto ??= new Set();
   for(let i=0;i<quantidade;i++){
     const ang=frente+(i-(quantidade-1)/2)*.62;
-    // Saem do núcleo em leque e só causam dano após pousar.
-    monstros.push({x:nucleo.x,y:nucleo.y,vx:Math.cos(ang)*145,vy:Math.sin(ang)*145,
-      salto:.40, vida:24, lado:0});
+    // Saem do núcleo em leque e só entram em combate após pousar.
+    const monstro={x:nucleo.x,y:nucleo.y,vx:Math.cos(ang)*145,vy:Math.sin(ang)*145,
+      salto:.40, vida:24, lado:0};
+    monstros.push(monstro);
+    protegidos.add(monstro);
   }
   faiscas(nucleo.x,nucleo.y,'#79cfd1',10,130);
   beep(220,.25,'triangle',.08,-100);
@@ -393,7 +397,7 @@ function updFlecha(dt){
   const a = arrow, recall = mouse.right || keys[' '];
   if(a.estado === 'mao') return;
   const pegar = () => { a.estado = 'mao'; beep(660, .08, 'triangle', .06); };
-  if(recall && a.estado !== 'volta'){ a.estado = 'volta'; a.speed = 120; }
+  if(recall && a.estado !== 'volta'){ a.estado = 'volta'; a.speed = 120; a.monstrosDesteAcerto = null; }
   else if(!recall && a.estado === 'volta'){ a.estado = 'chao'; a.speed = 0; }
 
   if(a.estado === 'chao'){ if(dist(a, player) < 18) pegar(); return; }
@@ -403,7 +407,7 @@ function updFlecha(dt){
   }
   const x=a.x+a.ux*a.speed*dt, y=a.y+a.uy*a.speed*dt;
   monstros=monstros.filter(m=>{
-    if(!atingeCirculo(a,x,y,m,RAIO_MONSTRO+3)) return true;
+    if(m.salto>0 || a.monstrosDesteAcerto?.has(m) || !atingeCirculo(a,x,y,m,RAIO_MONSTRO+3)) return true;
     faiscas(m.x,m.y,'#8ee5ed',8,100);
     return false;
   });
